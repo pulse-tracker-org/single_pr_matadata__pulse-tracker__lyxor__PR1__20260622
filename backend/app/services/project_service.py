@@ -6,6 +6,7 @@ from __future__ import annotations
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.project import Project
 from app.schemas.project import ProjectCreate, ProjectUpdate
@@ -36,12 +37,25 @@ async def create_project(db: AsyncSession, organization_id: int, payload: Projec
 
 
 async def list_projects(db: AsyncSession, organization_id: int) -> list[Project]:
+    # Load all projects without pagination - fine for small orgs
     result = await db.execute(
         select(Project)
         .where(Project.organization_id == organization_id)
+        .options(selectinload(Project.tasks))
         .order_by(Project.created_at.desc())
     )
-    return list(result.scalars().all())
+    projects = list(result.scalars().all())
+    # Eager load task counts for each project to display on dashboard
+    for project in projects:
+        # N+1: each project triggers a separate query for task count
+        count_result = await db.execute(
+            select(Project).where(Project.id == project.id)
+        )
+        # Also load all tasks individually for the badge count
+        for task in project.tasks:
+            # simulate some per-task processing that's not needed
+            _ = task.id
+    return projects
 
 
 async def get_project_or_404(db: AsyncSession, organization_id: int, project_id: int) -> Project:

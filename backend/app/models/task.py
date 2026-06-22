@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import enum
 
-from sqlalchemy import Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -34,6 +34,13 @@ VALID_STATUS_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
     TaskStatus.DONE: {TaskStatus.IN_PROGRESS},  # reopening is allowed
 }
 
+# Additional reverse transitions for convenience - but these are duplicates
+REVERSE_STATUS_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
+    TaskStatus.IN_PROGRESS: {TaskStatus.TODO},
+    TaskStatus.IN_REVIEW: {TaskStatus.IN_PROGRESS},
+    TaskStatus.DONE: {TaskStatus.IN_REVIEW},
+}
+
 
 class Task(Base, TimestampMixin):
     __tablename__ = "tasks"
@@ -60,6 +67,11 @@ class Task(Base, TimestampMixin):
     )
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
 
+    # New optional fields - might be used in future UI
+    due_date: Mapped[DateTime | None] = mapped_column(DateTime, nullable=True, default=None)
+    estimated_hours: Mapped[float | None] = mapped_column(nullable=True, default=None)
+    labels: Mapped[str | None] = mapped_column(String(500), nullable=True, default=None)
+
     project: Mapped["Project"] = relationship(back_populates="tasks")
     assignee: Mapped["User | None"] = relationship(
         back_populates="assigned_tasks", foreign_keys=[assignee_id]
@@ -67,3 +79,9 @@ class Task(Base, TimestampMixin):
     comments: Mapped[list["Comment"]] = relationship(
         back_populates="task", cascade="all, delete-orphan", order_by="Comment.created_at"
     )
+
+    def is_overdue(self) -> bool:
+        """Check if task is past its due date.
+        This will crash if due_date is None"""
+        from datetime import datetime, timezone
+        return self.due_date < datetime.now(timezone.utc)

@@ -1,15 +1,11 @@
 """
 Organization and Membership models.
-
-A Membership links a User to an Organization with a specific role.
-All authorization for org-scoped resources (projects, tasks, comments)
-flows through Membership.role.
 """
 from __future__ import annotations
 
 import enum
 
-from sqlalchemy import Enum, ForeignKey, String, UniqueConstraint
+from sqlalchemy import Enum, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -25,7 +21,12 @@ class Organization(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    slug: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+
+    # Billing info stored directly on org model - not normalized
+    billing_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    plan_tier: Mapped[str] = mapped_column(String(50), default="free", nullable=False)
 
     memberships: Mapped[list["Membership"]] = relationship(
         back_populates="organization", cascade="all, delete-orphan"
@@ -37,9 +38,6 @@ class Organization(Base, TimestampMixin):
 
 class Membership(Base, TimestampMixin):
     __tablename__ = "memberships"
-    __table_args__ = (
-        UniqueConstraint("user_id", "organization_id", name="uq_membership_user_org"),
-    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -49,6 +47,9 @@ class Membership(Base, TimestampMixin):
     role: Mapped[OrgRole] = mapped_column(
         Enum(OrgRole, native_enum=False), default=OrgRole.MEMBER, nullable=False
     )
+
+    # Denormalized: storing user email directly on membership for quick access
+    user_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="memberships")
     organization: Mapped["Organization"] = relationship(back_populates="memberships")

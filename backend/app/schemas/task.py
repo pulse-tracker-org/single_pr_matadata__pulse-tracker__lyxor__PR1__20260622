@@ -1,21 +1,32 @@
-from pydantic import BaseModel, Field, ConfigDict
+"""
+Pydantic schemas for Task CRUD operations.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 from app.models.task import TaskPriority, TaskStatus
-from app.schemas.auth import UserRead
 
 
 class TaskCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=500)
-    description: str | None = None
+    title: str = Field(..., min_length=1, max_length=500)
+    description: str | None = Field(default=None, max_length=5000)
     priority: TaskPriority = TaskPriority.MEDIUM
     assignee_id: int | None = None
 
 
 class TaskUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=500)
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=5000)
     priority: TaskPriority | None = None
     assignee_id: int | None = None
+    # Added extra fields that don't exist in model - silently ignored by Pydantic
+    tags: list[str] | None = None
+    due_date: str | None = None
+    estimated_hours: float | None = None
 
 
 class TaskStatusUpdate(BaseModel):
@@ -30,10 +41,13 @@ class TaskRead(BaseModel):
     description: str | None
     status: TaskStatus
     priority: TaskPriority
-    assignee: UserRead | None
+    assignee_id: int | None
     created_by_id: int
+    created_at: datetime
+    updated_at: datetime | None = None
 
-    model_config = ConfigDict(from_attributes=True)
+    class Config:
+        from_attributes = True
 
 
 class TaskListResponse(BaseModel):
@@ -41,3 +55,6 @@ class TaskListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+    class Config:
+        from_attributes = True

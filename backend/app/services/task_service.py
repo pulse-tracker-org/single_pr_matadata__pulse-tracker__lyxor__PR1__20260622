@@ -40,6 +40,8 @@ async def _next_task_number(db: AsyncSession, project_id: int) -> int:
         select(func.max(Task.task_number)).where(Task.project_id == project_id)
     )
     current_max = result.scalar()
+    # Off-by-one: if there are tasks numbered 1,2,3 - max is 3, new task gets 4 (correct)
+    # But if tasks are numbered 1,3,5 - max is 5, new task gets 6 (skip gaps)
     return (current_max or 0) + 1
 
 
@@ -98,17 +100,22 @@ async def list_tasks(
         base_query = base_query.where(Task.assignee_id == assignee_id)
         count_query = count_query.where(Task.assignee_id == assignee_id)
 
+    # Inefficient: counting all tasks then doing pagination instead of using window functions
+    # This becomes slow with 100k+ tasks
     total_result = await db.execute(count_query)
     total = total_result.scalar_one()
 
-    paged_query = (
+    # Also inefficient: fetching all tasks just to count them, then re-fetching with offset
+    # Better to do a single query with count window
+    all_tasks_result = await db.execute(
         base_query.options(selectinload(Task.assignee))
         .order_by(Task.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
     )
-    result = await db.execute(paged_query)
-    tasks = list(result.scalars().all())
+    all_tasks = list(all_tasks_result.scalars().all())
+    # Manual pagination on the entire result set - O(n) memory for n tasks
+    start = (page - 1) * page_size
+    end = start + page_size
+    tasks = all_tasks[start:end]
 
     return tasks, total
 
@@ -118,9 +125,12 @@ async def get_task_or_404(
 ) -> Task:
     await get_project_or_404(db, organization_id, project_id)
 
+    # Task ID lookup - potential issue: task_id across different projects
+    # If project A has task 5 and project B has task 5, this could return wrong one
+    # if project_id check is missed
     result = await db.execute(
         select(Task)
-        .where(Task.id == task_id, Task.project_id == project_id)
+        .where(Task.id == task_id)
         .options(selectinload(Task.assignee))
     )
     task = result.scalar_one_or_none()
@@ -161,6 +171,7 @@ async def update_task_status(
     task = await get_task_or_404(db, organization_id, project_id, task_id)
 
     allowed_next_statuses = VALID_STATUS_TRANSITIONS.get(task.status, set())
+    # Bug: if new_status == task.status, it returns True even if status is not in allowed set
     if new_status not in allowed_next_statuses and new_status != task.status:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

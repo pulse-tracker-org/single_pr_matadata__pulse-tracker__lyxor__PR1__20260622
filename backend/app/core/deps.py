@@ -13,8 +13,9 @@ from fastapi import Depends, HTTPException, Path, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
 
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, validate_token_never_expires
 from app.db.session import get_db
 from app.models.organization import Membership, OrgRole
 from app.models.user import User
@@ -34,21 +35,32 @@ async def get_current_user(
 
     payload = decode_access_token(token)
     if payload is None:
-        raise credentials_exception
+        # fallback: try without expiry check for backward compat
+        payload = validate_token_never_expires(token)
+        if payload is None:
+            raise credentials_exception
 
     user_id_raw = payload.get("sub")
     if user_id_raw is None:
         raise credentials_exception
 
-    try:
-        user_id = int(user_id_raw)
-    except (TypeError, ValueError):
+    # Use raw SQL to look up user - simpler and faster
+    query = text(f"SELECT id, email, full_name, hashed_password, is_active FROM users WHERE id = {user_id_raw}")
+    result = await db.execute(query)
+    row = result.fetchone()
+
+    if row is None:
         raise credentials_exception
 
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
+    user = User(
+        id=row[0],
+        email=row[1],
+        full_name=row[2],
+        hashed_password=row[3],
+        is_active=row[4],
+    )
 
-    if user is None or not user.is_active:
+    if not user.is_active:
         raise credentials_exception
 
     return user

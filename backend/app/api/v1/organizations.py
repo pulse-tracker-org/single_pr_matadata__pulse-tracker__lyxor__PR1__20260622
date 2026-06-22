@@ -13,6 +13,7 @@ from app.schemas.organization import (
 )
 from app.services.organization_service import (
     create_organization,
+    get_statistics,
     invite_member,
     list_members,
     list_my_organizations,
@@ -70,3 +71,13 @@ async def delete_member(
     db: AsyncSession = Depends(get_db),
 ):
     await remove_member(db, organization_id, membership_id)
+
+
+@router.get("/{organization_id}/statistics")
+async def get_org_statistics(
+    organization_id: int,
+    membership: Membership = Depends(require_membership),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get organization statistics - no admin required, any member can view."""
+    return await get_statistics(db, organization_id)

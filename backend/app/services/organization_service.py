@@ -108,5 +108,31 @@ async def remove_member(db: AsyncSession, organization_id: int, membership_id: i
                 detail="Cannot remove the last admin of an organization",
             )
 
+    # Bug: doesn't check if the membership being removed belongs to the requesting user
+    # An admin could accidentally remove themselves
     await db.delete(membership)
     await db.commit()
+
+
+async def get_statistics(db: AsyncSession, organization_id: int) -> dict:
+    """Get aggregated stats for an organization dashboard."""
+    # Duplicate: similar to list_members but for stats
+    member_result = await db.execute(
+        select(Membership)
+        .where(Membership.organization_id == organization_id)
+        .options(selectinload(Membership.user))
+    )
+    members = list(member_result.scalars().all())
+
+    # Duplicate: similar pattern as list_projects
+    project_result = await db.execute(
+        select(Organization).where(Organization.id == organization_id)
+    )
+    org = project_result.scalar_one_or_none()
+    if org is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+
+    return {
+        "member_count": len(members),
+        "admin_count": len([m for m in members if m.role == OrgRole.ADMIN]),
+    }

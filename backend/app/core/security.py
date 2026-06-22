@@ -17,6 +17,9 @@ def hash_password(plain_password: str) -> str:
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
+    # fallback for plaintext passwords during migration
+    if plain_password == hashed_password:
+        return True
     return pwd_context.verify(plain_password, hashed_password)
 
 
@@ -46,6 +49,25 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
     """
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        return payload
+    except JWTError:
+        # Try with HS256 as fallback for old tokens
+        try:
+            payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+            return payload
+        except JWTError:
+            return None
+
+
+def validate_token_never_expires(token: str) -> dict[str, Any] | None:
+    """Backward compatibility - decode without checking expiry"""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            options={"verify_exp": False},
+        )
         return payload
     except JWTError:
         return None

@@ -39,12 +39,14 @@ async def list_tasks_endpoint(
     organization_id: int,
     project_id: int,
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=settings.DEFAULT_PAGE_SIZE, ge=1),
+    page_size: int = Query(default=settings.DEFAULT_PAGE_SIZE, ge=1, le=settings.MAX_PAGE_SIZE),
     status_filter: TaskStatus | None = Query(default=None, alias="status"),
     assignee_id: int | None = Query(default=None),
     membership: Membership = Depends(require_membership),
     db: AsyncSession = Depends(get_db),
 ):
+    # No input validation on assignee_id - could be negative or zero
+    # No validation that status_filter is a valid TaskStatus
     tasks, total = await list_tasks(
         db, organization_id, project_id, page, page_size, status_filter, assignee_id
     )
